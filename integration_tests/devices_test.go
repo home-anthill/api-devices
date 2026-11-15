@@ -225,6 +225,27 @@ var _ = Describe("Devices", func() {
 	})
 
 	Context("calling devices grpc api", func() {
+		DescribeTable("publishes and persists registered LG modes", func(value float32) {
+			controller := modeAirConditioner
+			controller.ID = bson.NewObjectID()
+			controller.DeviceUUID = uuid.NewString()
+			controller.FeatureUUID = uuid.NewString()
+			controller.Model = "ac-lg"
+			Expect(testutils.InsertOne(ctx, controllersCollection, controller)).To(Succeed())
+			publishes := 0
+			mqttclient.SetMqttClient(testutils.NewMockClientWithPublishHook(func() { publishes++ }))
+			response, err := api.NewDevicesGrpc(logger, client).SetValues(ctx, &devicepb.SetValuesRequest{
+				ApiToken: apiToken, DeviceUuid: controller.DeviceUUID, Mac: controller.Mac,
+				FeatureValues: []*devicepb.SetValueRequest{{FeatureUuid: controller.FeatureUUID, FeatureName: "mode", Value: value}},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(response.GetStatus()).To(Equal("200"))
+			Expect(publishes).To(Equal(1))
+			stored, err := testutils.FindOneById[models.Controller](ctx, controllersCollection, controller.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Status.Value).To(Equal(value))
+		}, Entry("Auto", float32(3)), Entry("Heat", float32(4)))
+
 		It("should setValues of an existing air-conditioner and get those values via getValues", func() {
 			err := testutils.InsertOne(ctx, controllersCollection, onAirConditioner)
 			Expect(err).ShouldNot(HaveOccurred())

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/google/uuid"
@@ -94,21 +95,34 @@ func TestSignCommandRejectsInvalidEncryptedToken(t *testing.T) {
 	}
 }
 
-func TestSetValuesRejectsInvalidModeValue(t *testing.T) {
-	client := &DevicesGrpc{logger: zap.NewNop().Sugar()}
-
-	response, err := client.SetValues(context.Background(), &devicepb.SetValuesRequest{
-		DeviceUuid: uuid.NewString(),
-		FeatureValues: []*devicepb.SetValueRequest{
-			{FeatureName: "mode", Value: 1.5},
-		},
-	})
-
-	if response != nil {
-		t.Fatal("expected nil response")
+func TestSetValuesRejectsNonFiniteValues(t *testing.T) {
+	for _, feature := range []string{"mode", "setpoint"} {
+		for _, value := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+			client := &DevicesGrpc{logger: zap.NewNop().Sugar()}
+			response, err := client.SetValues(context.Background(), &devicepb.SetValuesRequest{
+				DeviceUuid:    uuid.NewString(),
+				FeatureValues: []*devicepb.SetValueRequest{{FeatureName: feature, Value: value}},
+			})
+			if response != nil || status.Code(err) != codes.InvalidArgument {
+				t.Fatalf("%s=%v: response=%v, err=%v; want InvalidArgument", feature, value, response, err)
+			}
+		}
 	}
-	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("code = %v, want %v", status.Code(err), codes.InvalidArgument)
+}
+
+func TestSetValuesDoesNotApplyGlobalModeEnumeration(t *testing.T) {
+	// A finite mode must reach identity/authentication checks, regardless of its
+	// numeric value. Only the registered feature specification defines its range.
+	t.Setenv("API_TOKEN_HASH_SECRET", "")
+	for _, value := range []float32{0, 1, 2, 3, 4} {
+		client := &DevicesGrpc{logger: zap.NewNop().Sugar()}
+		response, err := client.SetValues(context.Background(), &devicepb.SetValuesRequest{
+			DeviceUuid: uuid.NewString(), Mac: "AA:BB:CC:DD:EE:FF",
+			FeatureValues: []*devicepb.SetValueRequest{{FeatureName: "mode", Value: value}},
+		})
+		if response != nil || status.Code(err) != codes.Internal {
+			t.Fatalf("mode=%v: response=%v, err=%v; want authentication configuration error", value, response, err)
+		}
 	}
 }
 
