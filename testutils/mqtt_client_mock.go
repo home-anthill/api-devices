@@ -52,6 +52,7 @@ func (c *mqttClientMock) Connect() mqtt.Token {
 }
 func (c *mqttClientMock) Disconnect(quiesce uint)                             {}
 func (c *mqttClientMock) AddRoute(topic string, callback mqtt.MessageHandler) {}
+func (c *mqttClientMock) DeleteRoute(topic string)                            {}
 func (c *mqttClientMock) OptionsReader() mqtt.ClientOptionsReader {
 	return mqtt.ClientOptionsReader{}
 }
