@@ -65,7 +65,7 @@ var _ = Describe("Register", func() {
 		ID:           bson.NewObjectID(),
 		DeviceUUID:   deviceUUID,
 		Mac:          "11:22:33:44:55:66",
-		Model:        "ac-beko",
+		Model:        "ac-lg",
 		Manufacturer: "ks89",
 		// feature info
 		FeatureUUID: onFeatureUUID,
@@ -101,7 +101,7 @@ var _ = Describe("Register", func() {
 		ID:           bson.NewObjectID(),
 		DeviceUUID:   deviceUUID,
 		Mac:          "11:22:33:44:55:66",
-		Model:        "ac-beko",
+		Model:        "ac-lg",
 		Manufacturer: "ks89",
 		// feature info
 		FeatureUUID: modeFeatureUUID,
@@ -119,7 +119,7 @@ var _ = Describe("Register", func() {
 		ID:           bson.NewObjectID(),
 		DeviceUUID:   deviceUUID,
 		Mac:          "11:22:33:44:55:66",
-		Model:        "ac-beko",
+		Model:        "ac-lg",
 		Manufacturer: "ks89",
 		// feature info
 		FeatureUUID: fanSpeedFeatureUUID,

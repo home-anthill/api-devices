@@ -41,7 +41,7 @@ var _ = Describe("Devices", func() {
 	// device info
 	airConditionerUUID := uuid.NewString()
 	airConditionerMac := "11:22:33:44:55:66"
-	airConditionerModel := "ac-beko"
+	airConditionerModel := "ac-lg"
 	airConditionerManufacturer := "ks89"
 	thermostatUUID := uuid.NewString()
 	thermostatMac := "AA:BB:CC:DD:EE:FF"
@@ -261,7 +261,6 @@ var _ = Describe("Devices", func() {
 			controller.ID = bson.NewObjectID()
 			controller.DeviceUUID = uuid.NewString()
 			controller.FeatureUUID = uuid.NewString()
-			controller.Model = "ac-lg"
 			Expect(testutils.InsertOne(ctx, controllersCollection, controller)).To(Succeed())
 			publishes := 0
 			publish = func(context.Context, string, []byte) error { publishes++; return nil }
@@ -294,7 +293,7 @@ var _ = Describe("Devices", func() {
 				Value: 1,
 			}
 			setpointStatus := models.Status{
-				Value: 10.23,
+				Value: 22,
 			}
 			modeStatus := models.Status{
 				Value: 1,
