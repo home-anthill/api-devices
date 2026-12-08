@@ -2,6 +2,8 @@
 
 Use ASCII hyphen-minus (U+002D, `-`) for minus signs in project files. Replace Unicode minus signs (U+2212) with ASCII hyphen-minus when editing.
 
+Assume the current design and data format in code changes and explanations. Omit legacy compatibility, fallbacks, and migration paths unless the user explicitly requests them.
+
 This file provides guidance to agents when working with code in this repository.
 
 ## Project Overview
@@ -37,63 +39,29 @@ ENV=testing go test -v -count=1 -run "TestName" ./...
 
 ### Startup Sequence
 
-1. **Initialization** (`initialization/start.go`): `Start()` orchestrates:
-   - Logger initialization (Zap with file rotation to `LOG_FOLDER`)
-   - Environment variable loading from `.env`
-   - Database connection to MongoDB
-   - gRPC server setup with TLS (if enabled) and health check service
-   - Returns `(logger, server, listener, mongoClient)` for cleanup in `main.go`
-
-2. **Entry point** (`main.go`):
-   - Calls `initialization.Start()`
-   - Initializes MQTT client with TLS support (if configured)
-   - Starts gRPC server in a goroutine
-   - Blocks on signal channel (SIGINT/SIGTERM) for graceful shutdown
-   - On shutdown: stops gRPC server, disconnects MongoDB with 10s timeout
+1. `initialization/start.go` loads the environment, opens MongoDB, ensures command indexes, and constructs the stores, MQTT client, and controller command service.
+2. MQTT connects and subscribes to acknowledgments before gRPC starts serving. `initialization/server.go` registers device, registration, and health handlers.
+3. `main.go` serves gRPC, handles termination signals, and closes gRPC, MQTT, and MongoDB.
 
 ### gRPC Services
 
-Defined in `api/` with protobuf specs in `api/{device,register}/`:
+- `api/device_handler.go` implements `GetValue`, `DeleteValue`, `SetValues`, and `GetCommand`. It maps requests and responses, handles gRPC errors, and delegates command behavior to `controllercommands.Service`.
+- `api/registration_handler.go` validates registration requests and delegates controller upserts to the controller store.
+- Protobuf contracts and generated files live in `api/device/` and `api/register/`.
 
-- **Device** (`devicesGrpc.go`): Implements two RPCs:
-  - `GetValue`: Reads device feature value from MongoDB, returns with timestamps
-  - `SetValues`: Loads authorized controller documents, signs requested feature values, publishes them to MQTT topic `devices/{uuid}/values`, then updates MongoDB only after the publish token reports success. Capped at 100 values per request to prevent resource exhaustion.
-  - Both RPCs reject malformed device UUIDs with `codes.InvalidArgument`.
+### Controller Commands
 
-- **Registration** (`registerGrpc.go`): Implements one RPC:
-  - `Register`: Upserts device/controller documents in MongoDB with profile, device info, features, and status
-  - Rejects missing `Feature`, malformed device UUIDs, and invalid `profileOwnerId` ObjectIDs with `codes.InvalidArgument`
+- `controllercommands/service.go` validates and signs batches, reserves one pending command per device, publishes the command, and reports its status. The maximum batch size is four features.
+- `controllercommands/acknowledgment.go` verifies the device, command, timestamp, signature, and applied values before completing a command.
+- `controllercommands/signing.go` owns the MQTT wire format and signing rules.
+- `mqttclient/` owns broker configuration, connection, subscriptions, and publishing. The same command service instance handles RPC submissions and MQTT acknowledgments.
+- Commands publish to `devices/{uuid}/values` at QoS 0. Signed replies arrive on `devices/{uuid}/acks/{commandId}`. Publish success leaves the command pending.
 
-- **Health** (`grpc_health_v1`): Standard gRPC health check probe. Registered in `server.go`
+### MongoDB
 
-**Handler patterns:** All gRPC handlers follow constructor-based DI:
-- `NewDevicesGrpc(logger, mongoClient)` and `NewRegisterGrpc(logger, mongoClient)` inject MongoDB collection and logger
-- Handlers use per-request `ctx` parameter (not cached) to respect deadlines and cancellation
-- Validation failures return `codes.InvalidArgument` or `codes.NotFound` as appropriate
-
-### Data Layer
-
-**MongoDB** (`db/`): v2 driver.
-- Database: `controllers` (prod) or `controllers-test` (ENV=testing)
-- Collection: `controllers` (single collection for all device documents)
-- Replica set required in CI for transaction support
-
-### Models
-
-`models/` defines:
-- **Controller**: Device document with profile info (`apiTokenHash`, `apiTokenEncrypted`, `profileOwnerId`), device info (UUID, MAC), feature details, and status (value with created/modified timestamps)
-- **MqttFeatureValue**: MQTT payload structure for publishing device value changes
-
-### MQTT Client
-
-`mqttclient/` implements a global client with:
-- TLS support (mTLS with CA cert, client cert/key)
-- Publishes to topic `devices/{uuid}/values` at QoS 0
-- `SetValues` treats MongoDB status as the last successfully published command state; failed MQTT publishes must not mark a controller status as applied.
-- **Security:** Device UUIDs are validated with `github.com/google/uuid` before interpolation to prevent MQTT topic injection
-- `InitMqtt()` propagates TLS configuration errors instead of panicking
-- Client access is expected to use Mosquitto ACL-oriented publisher credentials (`api_devices_pub` by default)
-- Controller commands publish with QoS 0 (at-most-once delivery). Publish success is not an acknowledgement that the firmware applied the command; do not describe this service as a sensor telemetry publisher.
+- The database is `controllers`, or `controllers-test` when `ENV=testing`.
+- `db/controllers.go` owns the `controllers` collection. `db/controller_commands.go` owns `controller_commands`, its pending-command index, expiry, and completion transaction.
+- A verified acknowledgment completes the pending record and writes confirmed controller values in one transaction. Integration tests require MongoDB transaction support.
 
 ## Docker
 
@@ -142,6 +110,7 @@ Copy `.env_template` to `.env` (gitignored). Key variables:
 | `MQTT_CA_FILE` | MQTT CA certificate (if MQTT_TLS=true) | `cert/ca.crt` |
 | `MQTT_CERT_FILE` | MQTT client certificate (if MQTT_TLS=true) | `cert/client.crt` |
 | `MQTT_KEY_FILE` | MQTT client key (if MQTT_TLS=true) | `cert/client.key` |
+| `CONTROLLER_COMMAND_TIMEOUT_SECONDS` | Pending acknowledgment timeout (5 to 60 seconds) | `15` |
 | `MQTT_CLIENT_ID` | MQTT client identifier | `apiDevices` |
 | `MQTT_AUTH` | Enable MQTT authentication | `true`/`false` |
 | `MQTT_USER` | MQTT username (if MQTT_AUTH=true) | `api_devices_pub` |
@@ -154,7 +123,7 @@ Copy `.env_template` to `.env` (gitignored). Key variables:
 **Go style** (per parent AGENTS.md):
 - Use tabs for indentation
 - Never discard errors with `_`
-- Constructor-based DI: `NewDevicesGrpc(logger, client)` and `NewRegisterGrpc(logger, client)`
+- Construct stores, the command service, the MQTT client, and gRPC handlers in `initialization/start.go` and `initialization/server.go`.
 - Zap logging with structured fields via `logger.Infof()`, `logger.Errorf()`, etc.
 - Use per-request context in gRPC handlers (never cache `context.Background()`)
 
@@ -167,17 +136,9 @@ Copy `.env_template` to `.env` (gitignored). Key variables:
 
 **Concurrency:**
 
-- Controller `SetValues` has a five-second total budget, including lookup, MQTT
-  waiting, and the database transaction; honor earlier caller cancellation.
-  api-server uses the same five-second RPC timeout. Cancellation stops waiting
-  and subsequent writes but cannot retract an MQTT publish already submitted.
-- After publish success, update all controller statuses in one MongoDB transaction.
-  Keep MQTT publishing outside the retryable callback so retries never republish.
-  MQTT and MongoDB remain separate systems: a successful publish followed by a
-  transaction failure can still leave stored state behind the published command.
-- `SetValues` processes requested feature values sequentially so authorization/signing errors stop the command batch before MQTT publish
-- Max 100 feature values per request to prevent resource exhaustion
-- First validation, signing, MQTT, or MongoDB error is returned to the caller
+- Controller submission has a five-second processing budget and honors earlier caller cancellation. Cancellation stops waiting but cannot retract a publish already submitted.
+- Command expiry defaults to 15 seconds. The MongoDB store releases an expired reservation when the next command is submitted. Late and duplicate acknowledgments cannot update confirmed values.
+- Keep MQTT publishing outside transaction retries. Only acknowledgment completion and controller state writes run in the transaction.
 
 **Protobuf conventions:**
 - Proto files: `api/device/device.proto` and `api/register/register.proto`

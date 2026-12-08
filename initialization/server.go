@@ -4,12 +4,12 @@ import (
 	"api-devices/api"
 	pbd "api-devices/api/device"
 	pbr "api-devices/api/register"
+	"api-devices/controllercommands"
 	"api-devices/db"
 	"net"
 	"os"
 	"path/filepath"
 
-	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -17,17 +17,11 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 )
 
-// StartServer initializes the database, gRPC server, and network listener.
-func StartServer(logger *zap.SugaredLogger) (*grpc.Server, net.Listener, *mongo.Client) {
-	// Connect to DB
-	client := db.InitDb(logger)
-
-	// Instantiate gRPC and apply some middlewares
-	logger.Info("StartServer - gRPC - Initializing...")
-
-	// Create gRPC API instances
-	registerGrpc := api.NewRegisterGrpc(logger, client)
-	devicesGrpc := api.NewDevicesGrpc(logger, client)
+func startServer(
+	logger *zap.SugaredLogger,
+	controllers *db.ControllerStore,
+	commands *controllercommands.Service,
+) (*grpc.Server, net.Listener) {
 
 	// Create new gRPC server with (blank) options
 	var server *grpc.Server
@@ -52,8 +46,8 @@ func StartServer(logger *zap.SugaredLogger) (*grpc.Server, net.Listener, *mongo.
 	grpc_health_v1.RegisterHealthServer(server, hs)
 
 	// Register the service with the server
-	pbr.RegisterRegistrationServer(server, registerGrpc)
-	pbd.RegisterDeviceServer(server, devicesGrpc)
+	pbr.RegisterRegistrationServer(server, api.NewRegistrationHandler(logger, controllers))
+	pbd.RegisterDeviceServer(server, api.NewDeviceHandler(logger, controllers, commands))
 
 	// Start gRPC listener
 	grpcURL := os.Getenv("GRPC_URL")
@@ -63,5 +57,5 @@ func StartServer(logger *zap.SugaredLogger) (*grpc.Server, net.Listener, *mongo.
 	}
 	logger.Infof("StartServer - gRPC client listening at %s", listener.Addr().String())
 
-	return server, listener, client
+	return server, listener
 }

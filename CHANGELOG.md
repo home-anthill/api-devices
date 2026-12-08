@@ -4,6 +4,9 @@
 
 ### Features
 
+- Separate controller command processing, MongoDB persistence, and gRPC and MQTT transport. Inject one MQTT client and share the command service between both transports.
+- Track controller commands in MongoDB and apply confirmed values only after a signed firmware acknowledgment.
+- Added experimental `reboot` controller feature
 - Added thermostat `mode` sensor feature
 - Added `DeleteValue` gRPC cleanup for removing controller documents by device UUID and feature UUID.
 - Validate registration MAC, model (2–50), and manufacturer (3–50 printable ASCII); uppercase MACs for persistence and value lookups. Add identity validation and mixed-case regression coverage.

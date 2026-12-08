@@ -7,11 +7,9 @@ import (
 	"api-devices/db"
 	"api-devices/initialization"
 	"api-devices/models"
-	mqttclient "api-devices/mqttclient"
 	"api-devices/testutils"
 	"api-devices/utils"
 	"context"
-	"net"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,15 +18,15 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.uber.org/zap"
-	"google.golang.org/grpc"
 )
 
 var _ = Describe("Register", func() {
 	var ctx context.Context
 	var logger *zap.SugaredLogger
+	var deviceHandler *api.DeviceHandler
+	var registrationHandler *api.RegistrationHandler
 	var client *mongo.Client
 	var controllersCollection *mongo.Collection
-	var server *grpc.Server
 
 	apiToken := "473a4861-632b-4915-b01e-cf1d41896601"
 	deviceUUID := uuid.NewString()
@@ -151,31 +149,26 @@ var _ = Describe("Register", func() {
 	}
 
 	BeforeEach(func() {
-		var listener net.Listener
-		logger, server, listener, client = initialization.Start()
-		go server.Serve(listener) //nolint:errcheck
+		logger = initialization.InitLogger()
+		Expect(initialization.InitEnv(logger)).To(Succeed())
+		client = db.InitDb(logger)
 		ctx = context.Background()
-
 		controllersCollection = db.GetCollections(client).Controllers
-
-		// create and start a mocked MQTT client
-		mqttclient.SetMqttClient(testutils.NewMockClient())
-		if token := mqttclient.Connect(); token.Wait() && token.Error() != nil {
-			panic(token.Error())
-		}
+		controllers := db.NewControllerStore(controllersCollection)
+		registrationHandler = api.NewRegistrationHandler(logger, controllers)
+		deviceHandler = api.NewDeviceHandler(logger, controllers, nil)
 	})
 
 	AfterEach(func() {
-		server.Stop()
-
 		testutils.DropCollection(ctx, controllersCollection)
 
+		Expect(client.Disconnect(ctx)).To(Succeed())
 		logger.Sync()
 	})
 
 	Context("calling register grpc api", func() {
 		It("should uppercase MAC addresses for registration and controller lookups", func() {
-			handler := api.NewRegisterGrpc(logger, client)
+			handler := registrationHandler
 			request := &register.RegisterRequest{
 				ApiToken: on.APIToken, ProfileOwnerId: on.ProfileOwnerID.Hex(), DeviceUuid: on.DeviceUUID,
 				Mac: "aA:bb:CC:dd:EE:ff", Model: on.Model, Manufacturer: on.Manufacturer, Feature: &onFeature,
@@ -191,15 +184,18 @@ var _ = Describe("Register", func() {
 			count, err := controllersCollection.CountDocuments(ctx, bson.M{"featureUuid": onFeatureUUID})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(count).To(Equal(int64(1)))
-			value, err := api.NewDevicesGrpc(logger, client).GetValue(ctx, &devicepb.GetValueRequest{
-				DeviceUuid: on.DeviceUUID, Mac: request.Mac, ApiToken: on.APIToken,
-				FeatureUuid: onFeatureUUID, FeatureName: on.FeatureName,
+			value, err := deviceHandler.GetValue(ctx, &devicepb.GetValueRequest{
+				DeviceUuid:  on.DeviceUUID,
+				Mac:         request.Mac,
+				ApiToken:    on.APIToken,
+				FeatureUuid: onFeatureUUID,
+				FeatureName: on.FeatureName,
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(value.FeatureUuid).To(Equal(onFeatureUUID))
 		})
 		It("should register on controller and return success", func() {
-			client := api.NewRegisterGrpc(logger, client)
+			client := registrationHandler
 			response, err := client.Register(ctx, &register.RegisterRequest{
 				// profile info
 				ApiToken:       on.APIToken,
@@ -237,7 +233,7 @@ var _ = Describe("Register", func() {
 		})
 
 		It("should register mode controller and return success", func() {
-			client := api.NewRegisterGrpc(logger, client)
+			client := registrationHandler
 			response, err := client.Register(ctx, &register.RegisterRequest{
 				// profile info
 				ApiToken:       mode.APIToken,
@@ -275,7 +271,7 @@ var _ = Describe("Register", func() {
 		})
 
 		It("should register fanSpeed controller and return success", func() {
-			client := api.NewRegisterGrpc(logger, client)
+			client := registrationHandler
 			response, err := client.Register(ctx, &register.RegisterRequest{
 				// profile info
 				ApiToken:       fanSpeed.APIToken,
@@ -313,7 +309,7 @@ var _ = Describe("Register", func() {
 		})
 
 		It("should register setpoint controller and return success", func() {
-			client := api.NewRegisterGrpc(logger, client)
+			client := registrationHandler
 			response, err := client.Register(ctx, &register.RegisterRequest{
 				// profile info
 				ApiToken:       setpoint.APIToken,
@@ -351,7 +347,7 @@ var _ = Describe("Register", func() {
 		})
 
 		It("should register tolerance controller and return success", func() {
-			client := api.NewRegisterGrpc(logger, client)
+			client := registrationHandler
 			response, err := client.Register(ctx, &register.RegisterRequest{
 				// profile info
 				ApiToken:       tolerance.APIToken,
@@ -390,7 +386,7 @@ var _ = Describe("Register", func() {
 	})
 
 	It("should return error, because profileOwnerId is not a valid ObjectId", func() {
-		client := api.NewRegisterGrpc(logger, client)
+		client := registrationHandler
 		response, err := client.Register(ctx, &register.RegisterRequest{
 			// profile info
 			ApiToken:       tolerance.APIToken,

@@ -14,7 +14,7 @@ import (
 )
 
 func TestRegisterRejectsInvalidIdentityBeforeDatabase(t *testing.T) {
-	client := &RegisterGrpc{logger: zap.NewNop().Sugar()}
+	client := &RegistrationHandler{logger: zap.NewNop().Sugar()}
 	for _, tt := range []struct{ name, mac, model, manufacturer string }{
 		{"invalid MAC", "AA-BB-CC-DD-EE-FF", "model", "maker"},
 		{"short model", "AA:BB:CC:DD:EE:FF", "a", "maker"},
@@ -38,7 +38,7 @@ func TestRegisterRejectsInvalidIdentityBeforeDatabase(t *testing.T) {
 }
 
 func TestRegisterRejectsMissingFeature(t *testing.T) {
-	client := &RegisterGrpc{logger: zap.NewNop().Sugar()}
+	client := &RegistrationHandler{logger: zap.NewNop().Sugar()}
 
 	response, err := client.Register(context.Background(), &register.RegisterRequest{})
 
@@ -51,7 +51,7 @@ func TestRegisterRejectsMissingFeature(t *testing.T) {
 }
 
 func TestRegisterRejectsInvalidDeviceUUID(t *testing.T) {
-	client := &RegisterGrpc{logger: zap.NewNop().Sugar()}
+	client := &RegistrationHandler{logger: zap.NewNop().Sugar()}
 
 	response, err := client.Register(context.Background(), &register.RegisterRequest{
 		DeviceUuid: "bad-device-uuid",
@@ -67,7 +67,7 @@ func TestRegisterRejectsInvalidDeviceUUID(t *testing.T) {
 }
 
 func TestRegisterRejectsInvalidProfileOwnerID(t *testing.T) {
-	client := &RegisterGrpc{logger: zap.NewNop().Sugar()}
+	client := &RegistrationHandler{logger: zap.NewNop().Sugar()}
 
 	response, err := client.Register(context.Background(), &register.RegisterRequest{
 		DeviceUuid:     uuid.NewString(),
@@ -85,7 +85,7 @@ func TestRegisterRejectsInvalidProfileOwnerID(t *testing.T) {
 
 func TestRegisterReturnsInternalWhenEncryptionKeyIsMissing(t *testing.T) {
 	t.Setenv("API_TOKEN_ENCRYPTION_KEY", "")
-	client := &RegisterGrpc{logger: zap.NewNop().Sugar()}
+	client := &RegistrationHandler{logger: zap.NewNop().Sugar()}
 
 	response, err := client.Register(context.Background(), &register.RegisterRequest{
 		DeviceUuid:     uuid.NewString(),
@@ -105,7 +105,7 @@ func TestRegisterReturnsInternalWhenEncryptionKeyIsMissing(t *testing.T) {
 func TestRegisterReturnsInternalWhenHashSecretIsMissing(t *testing.T) {
 	t.Setenv("API_TOKEN_ENCRYPTION_KEY", "12345678901234567890123456789012")
 	t.Setenv("API_TOKEN_HASH_SECRET", "")
-	client := &RegisterGrpc{logger: zap.NewNop().Sugar()}
+	client := &RegistrationHandler{logger: zap.NewNop().Sugar()}
 
 	response, err := client.Register(context.Background(), &register.RegisterRequest{
 		DeviceUuid:     uuid.NewString(),

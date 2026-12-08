@@ -1,6 +1,7 @@
 package mqttclient
 
 import (
+	"context"
 	"testing"
 
 	"api-devices/testutils"
@@ -9,25 +10,19 @@ import (
 )
 
 func TestSendValuesRejectsInvalidDeviceUUID(t *testing.T) {
-	SetMqttClient(testutils.NewMockClient())
+	client := &Client{client: testutils.NewMockClient()}
 
-	token, err := SendValues("device/abc", []byte(`[]`))
+	err := client.PublishCommand(context.Background(), "device/abc", []byte(`[]`))
 	if err == nil {
 		t.Fatal("expected invalid UUID error")
-	}
-	if token != nil {
-		t.Fatal("expected nil token for invalid UUID")
 	}
 }
 
 func TestSendValuesAcceptsValidDeviceUUID(t *testing.T) {
-	SetMqttClient(testutils.NewMockClient())
+	client := &Client{client: testutils.NewMockClient()}
 
-	token, err := SendValues(uuid.NewString(), []byte(`[]`))
+	err := client.PublishCommand(context.Background(), uuid.NewString(), []byte(`[]`))
 	if err != nil {
 		t.Fatalf("expected valid UUID to publish: %v", err)
-	}
-	if token == nil {
-		t.Fatal("expected publish token")
 	}
 }

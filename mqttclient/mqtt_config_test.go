@@ -12,7 +12,7 @@ func TestInitMqttReturnsTLSConfigError(t *testing.T) {
 	t.Setenv("MQTT_TLS", "true")
 	t.Setenv("MQTT_CA_FILE", "/path/does/not/exist")
 
-	err := InitMqtt(zap.NewNop().Sugar())
+	_, err := New(zap.NewNop().Sugar(), nil)
 	if err == nil {
 		t.Fatal("expected TLS config error")
 	}
@@ -30,10 +30,11 @@ func TestInitMqttConfiguresClientWithoutTLS(t *testing.T) {
 	t.Setenv("MQTT_PASSWORD", "password")
 	t.Setenv("MQTT_TLS", "false")
 
-	if err := InitMqtt(zap.NewNop().Sugar()); err != nil {
+	client, err := New(zap.NewNop().Sugar(), nil)
+	if err != nil {
 		t.Fatalf("init mqtt: %v", err)
 	}
-	if mqttClient == nil {
+	if client.client == nil {
 		t.Fatal("expected mqtt client")
 	}
 }

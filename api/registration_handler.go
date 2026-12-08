@@ -3,36 +3,35 @@ package api
 import (
 	"api-devices/api/register"
 	"api-devices/db"
+	"api-devices/models"
 	"api-devices/utils"
 	"context"
 	"time"
 
 	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// RegisterGrpc implements the gRPC Registration service.
-type RegisterGrpc struct {
+// RegistrationHandler implements the gRPC Registration service.
+type RegistrationHandler struct {
 	register.UnimplementedRegistrationServer
-	controllersCollection *mongo.Collection
-	logger                *zap.SugaredLogger
+	controllers *db.ControllerStore
+	logger      *zap.SugaredLogger
 }
 
-// NewRegisterGrpc creates a new RegisterGrpc handler.
-func NewRegisterGrpc(logger *zap.SugaredLogger, client *mongo.Client) *RegisterGrpc {
-	return &RegisterGrpc{
-		controllersCollection: db.GetCollections(client).Controllers,
-		logger:                logger,
+// NewRegistrationHandler creates a gRPC registration handler backed by the controller store.
+func NewRegistrationHandler(logger *zap.SugaredLogger, controllers *db.ControllerStore) *RegistrationHandler {
+	return &RegistrationHandler{
+		controllers: controllers,
+		logger:      logger,
 	}
 }
 
-// Register upserts a device controller document in the database.
-func (r *RegisterGrpc) Register(ctx context.Context, in *register.RegisterRequest) (*register.RegisterReply, error) {
+// Register validates the request and inserts or updates the controller feature.
+func (r *RegistrationHandler) Register(ctx context.Context, in *register.RegisterRequest) (*register.RegisterReply, error) {
 	r.logger.Infof("gRPC - Register - Called for deviceUuid: %s, mac: %s", in.DeviceUuid, in.Mac)
 
 	if in.Feature == nil {
@@ -69,48 +68,27 @@ func (r *RegisterGrpc) Register(ctx context.Context, in *register.RegisterReques
 		return nil, status.Errorf(codes.Internal, "cannot register controller")
 	}
 
-	// query to upsert the registered controller
-	setQuery := bson.M{
-		"$set": bson.M{
-			// profile info
-			"profileOwnerId":    profileOwnerID,
-			"apiTokenHash":      apiTokenHash,
-			"apiTokenEncrypted": apiTokenEncrypted,
-			// device info
-			"deviceUuid":   in.DeviceUuid,
-			"mac":          mac,
-			"model":        in.Model,
-			"manufacturer": in.Manufacturer,
-			// feature info
-			"featureUuid":       in.Feature.FeatureUuid,
-			"featureName":       in.Feature.FeatureName,
-			"status.value":      -999,
-			"status.createdAt":  now,
-			"status.modifiedAt": now,
-			// dates
-			"createdAt":  now,
-			"modifiedAt": now,
-		},
-	}
-
-	_, err = r.controllersCollection.UpdateOne(ctx, bson.M{
-		// profile info
-		"profileOwnerId": profileOwnerID,
-		"apiTokenHash":   apiTokenHash,
-		// device info
-		"deviceUuid":   in.DeviceUuid,
-		"mac":          mac,
-		"model":        in.Model,
-		"manufacturer": in.Manufacturer,
-		// feature info
-		"featureUuid": in.Feature.FeatureUuid,
-		"featureName": in.Feature.FeatureName,
-	}, setQuery, options.UpdateOne().SetUpsert(true))
+	err = r.controllers.Register(ctx, models.Controller{
+		ProfileOwnerID:    profileOwnerID,
+		APITokenHash:      apiTokenHash,
+		APITokenEncrypted: apiTokenEncrypted,
+		DeviceUUID:        in.DeviceUuid,
+		Mac:               mac,
+		Model:             in.Model,
+		Manufacturer:      in.Manufacturer,
+		FeatureUUID:       in.Feature.FeatureUuid,
+		FeatureName:       in.Feature.FeatureName,
+		Status:            models.Status{Value: -999, CreatedAt: now, ModifiedAt: now},
+		CreatedAt:         now, ModifiedAt: now,
+	})
 
 	if err != nil {
 		r.logger.Errorf("gRPC - Register - Cannot update db with the registered device: %v", err)
 		return nil, status.Errorf(codes.Internal, "cannot register controller: %v", err)
 	}
 
-	return &register.RegisterReply{Status: "200", Message: "Inserted"}, nil
+	return &register.RegisterReply{
+		Status:  "200",
+		Message: "Inserted",
+	}, nil
 }

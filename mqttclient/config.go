@@ -5,58 +5,11 @@ import (
 	"crypto/x509"
 	"fmt"
 	"os"
-	"sync"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
-
-const qos byte = 0
-
-var (
-	mu         sync.RWMutex
-	mqttClient mqtt.Client
-)
-
-// InitMqtt creates and configures the MQTT client.
-func InitMqtt(log *zap.SugaredLogger) error {
-	opts, err := getMqttConfig(log)
-	if err != nil {
-		return err
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	mqttClient = mqtt.NewClient(opts)
-	return nil
-}
-
-// SetMqttClient is a public function used in testing to set a MQTT Mock Client
-// as mqttClient local private variable.
-func SetMqttClient(client mqtt.Client) {
-	mu.Lock()
-	defer mu.Unlock()
-	mqttClient = client
-}
-
-// Connect initiates a connection to the MQTT broker.
-func Connect() mqtt.Token {
-	mu.RLock()
-	defer mu.RUnlock()
-	return mqttClient.Connect()
-}
-
-// SendValues publishes device feature values to the MQTT topic for the given device.
-func SendValues(deviceUUID string, messageJSON []byte) (mqtt.Token, error) {
-	if _, err := uuid.Parse(deviceUUID); err != nil {
-		return nil, fmt.Errorf("invalid device UUID: %w", err)
-	}
-
-	mu.RLock()
-	defer mu.RUnlock()
-	return mqttClient.Publish(fmt.Sprintf("devices/%s/values", deviceUUID), qos, false, messageJSON), nil
-}
 
 func getMqttConfig(log *zap.SugaredLogger) (*mqtt.ClientOptions, error) {
 	mqttURL := fmt.Sprintf("%s:%s", os.Getenv("MQTT_URL"), os.Getenv("MQTT_PORT"))

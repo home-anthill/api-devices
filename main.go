@@ -2,7 +2,6 @@ package main
 
 import (
 	"api-devices/initialization"
-	"api-devices/mqttclient"
 	"context"
 	"os"
 	"os/signal"
@@ -11,22 +10,14 @@ import (
 )
 
 func main() {
-	logger, server, listener, mongoClient := initialization.Start()
+	runtime := initialization.Start()
+	logger := runtime.Logger
 	defer logger.Sync()
-
-	logger.Info("MQTT starting...")
-	if err := mqttclient.InitMqtt(logger); err != nil {
-		logger.Fatalf("MQTT initialization failed: %v", err)
-	}
-	if token := mqttclient.Connect(); token.Wait() && token.Error() != nil {
-		logger.Fatalf("MQTT connection failed: %v", token.Error())
-	}
-	logger.Info("MQTT running")
 
 	// Start gRPC server in a goroutine
 	go func() {
-		logger.Infof("gRPC - starting server at %v", listener.Addr())
-		if err := server.Serve(listener); err != nil {
+		logger.Infof("gRPC - starting server at %v", runtime.Listener.Addr())
+		if err := runtime.Server.Serve(runtime.Listener); err != nil {
 			logger.Fatalf("gRPC server failed to serve: %v", err)
 		}
 	}()
@@ -38,13 +29,14 @@ func main() {
 	logger.Infof("Received signal %v, shutting down...", sig)
 
 	// Gracefully stop gRPC server
-	server.GracefulStop()
+	runtime.Server.GracefulStop()
+	runtime.MQTT.Disconnect()
 	logger.Info("gRPC server stopped")
 
 	// Disconnect MongoDB
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := mongoClient.Disconnect(ctx); err != nil {
+	if err := runtime.Mongo.Disconnect(ctx); err != nil {
 		logger.Errorf("MongoDB disconnect error: %v", err)
 	} else {
 		logger.Info("MongoDB disconnected")
