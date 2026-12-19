@@ -22,7 +22,6 @@ func New(log *zap.SugaredLogger, onReply func(string, []byte)) (*Client, error) 
 	if err != nil {
 		return nil, err
 	}
-	opts.SetClientID(opts.ClientID + "-" + uuid.NewString())
 	opts.SetOrderMatters(false)
 	ready := make(chan struct{})
 	var markReady sync.Once

@@ -4,6 +4,7 @@
 
 ### Features
 
+- Preserve the configured MQTT client ID exactly so Mosquitto accepts the reserved `apiDevices` client ID.
 - Separate controller command processing, MongoDB persistence, and gRPC and MQTT transport. Inject one MQTT client and share the command service between both transports.
 - Track controller commands in MongoDB and apply confirmed values only after a signed firmware acknowledgment.
 - Added experimental `reboot` controller feature

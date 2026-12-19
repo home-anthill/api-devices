@@ -24,7 +24,7 @@ func TestInitMqttReturnsTLSConfigError(t *testing.T) {
 func TestInitMqttConfiguresClientWithoutTLS(t *testing.T) {
 	t.Setenv("MQTT_URL", "tcp://localhost")
 	t.Setenv("MQTT_PORT", "1883")
-	t.Setenv("MQTT_CLIENT_ID", "api-devices-test")
+	t.Setenv("MQTT_CLIENT_ID", "apiDevices")
 	t.Setenv("MQTT_AUTH", "true")
 	t.Setenv("MQTT_USER", "user")
 	t.Setenv("MQTT_PASSWORD", "password")
@@ -36,6 +36,10 @@ func TestInitMqttConfiguresClientWithoutTLS(t *testing.T) {
 	}
 	if client.client == nil {
 		t.Fatal("expected mqtt client")
+	}
+	options := client.client.OptionsReader()
+	if got := options.ClientID(); got != "apiDevices" {
+		t.Errorf("MQTT client ID = %q, want %q", got, "apiDevices")
 	}
 }
 
